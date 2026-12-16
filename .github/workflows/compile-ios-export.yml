@@ -1,0 +1,38 @@
+name: Compiler Failles AR pour iPhone
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download generated Unity Xcode project
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release download failles-ios-export --repo "$GITHUB_REPOSITORY" --pattern FaillesAR-iOS.zip --dir "$RUNNER_TEMP"
+          mkdir -p "$RUNNER_TEMP/export"
+          ditto -x -k "$RUNNER_TEMP/FaillesAR-iOS.zip" "$RUNNER_TEMP/export"
+      - name: Compile for physical iPhone (unsigned)
+        run: |
+          set -euo pipefail
+          PROJECT=$(find "$RUNNER_TEMP/export" -name Unity-iPhone.xcodeproj -type d -print -quit)
+          test -n "$PROJECT"
+          find "$(dirname "$PROJECT")" -type f -name "*.sh" -exec chmod u+x {} +
+          xcodebuild -version
+          xcodebuild -project "$PROJECT" -scheme Unity-iPhone -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/DerivedData" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+          APP=$(find "$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos" -maxdepth 1 -type d -name '*.app' -print -quit)
+          test -n "$APP"
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          ditto "$APP" "$RUNNER_TEMP/ipa/Payload/$(basename "$APP")"
+          cd "$RUNNER_TEMP/ipa"
+          zip -qry "$GITHUB_WORKSPACE/FaillesAR-unsigned.ipa" Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FaillesAR-unsigned-IPA
+          path: FaillesAR-unsigned.ipa
+          retention-days: 3
