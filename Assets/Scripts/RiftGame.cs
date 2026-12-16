@@ -36,7 +36,11 @@ namespace FaillesAR
         private float nextPulse;
         private float feedbackUntil;
         private string feedback = "";
-        private GUIStyle title, body, button;
+        private GUIStyle title, body, button, eyebrow;
+        private Texture2D panelTexture, accentTexture;
+        private Transform previewRift;
+        private static readonly Color Ice = new(0.34f, 0.93f, 1f);
+        private static readonly Color Midnight = new(0.035f, 0.07f, 0.16f);
         private Material violet, cyan, amber, dark;
         private AudioClip pulseSound, clearSound;
         private AudioSource audioSource;
@@ -59,7 +63,10 @@ namespace FaillesAR
             desktop = Application.isEditor || !Application.isMobilePlatform;
             if (desktop && viewCamera != null)
             {
-                if (session != null) session.enabled = false;
+                if (session != null) session.gameObject.SetActive(false);
+                var manager = FindFirstObjectByType<ARPlaneManager>();
+                if (manager != null) manager.enabled = false;
+                if (raycasts != null) raycasts.enabled = false;
                 var background = viewCamera.GetComponent<ARCameraBackground>();
                 if (background != null) background.enabled = false;
                 var tracking = viewCamera.GetComponent<TrackedPoseDriver>();
@@ -82,6 +89,54 @@ namespace FaillesAR
             audioSource = gameObject.AddComponent<AudioSource>();
             pulseSound = Tone("Impulsion", 480f, 0.12f);
             clearSound = Tone("Faille fermée", 740f, 0.27f);
+            if (desktop) BuildPreview();
+        }
+
+        private void BuildPreview()
+        {
+            var room = new GameObject("Observatoire de démonstration").transform;
+            var wall = MakeMaterial(Midnight);
+            var trim = MakeMaterial(new Color(0.13f, 0.23f, 0.38f));
+            Shape(PrimitiveType.Cube, room, new Vector3(0, 1.5f, 4.8f), new Vector3(10, 3, 0.1f), wall);
+            var grid = MakeMaterial(new Color(0.20f, 0.31f, 0.45f));
+            for (int i = -9; i <= 9; i++)
+            {
+                Shape(PrimitiveType.Cube, room, new Vector3(i * 0.5f, 0.004f, 1f),
+                    new Vector3(0.009f, 0.008f, 9f), grid);
+                Shape(PrimitiveType.Cube, room, new Vector3(0f, 0.005f, i * 0.5f),
+                    new Vector3(9f, 0.008f, 0.009f), grid);
+            }
+            for (int side = -1; side <= 1; side += 2)
+            {
+                for (int i = 0; i < 4; i++)
+                {
+                    var position = new Vector3(side * (2f + i * 0.32f), 0.55f, 1.1f + i);
+                    Shape(PrimitiveType.Cube, room, position, new Vector3(0.42f, 1.1f, 0.42f), trim);
+                    Shape(PrimitiveType.Cube, room, position + Vector3.up * 0.56f,
+                        new Vector3(0.45f, 0.035f, 0.45f), side < 0 ? cyan : violet);
+                }
+            }
+
+            previewRift = new GameObject("Faille de prévisualisation").transform;
+            previewRift.SetParent(room, false);
+            previewRift.position = new Vector3(0.65f, 0.91f, 0.8f);
+            MakePortal(previewRift);
+        }
+
+        private void MakePortal(Transform portal)
+        {
+            MakeRing(portal, 0.40f, violet, 0.045f);
+            MakeRing(portal, 0.345f, cyan, 0.024f);
+            MakeRing(portal, 0.29f, violet, 0.012f);
+            Shape(PrimitiveType.Sphere, portal, Vector3.zero, new Vector3(0.52f, 0.52f, 0.025f), dark);
+            for (int i = 0; i < 12; i++)
+            {
+                float angle = i * Mathf.PI / 6f;
+                Vector3 direction = new(Mathf.Cos(angle), Mathf.Sin(angle), 0f);
+                var mote = Shape(PrimitiveType.Cube, portal, direction * (0.45f + 0.035f * (i % 3)),
+                    new Vector3(0.028f, 0.067f, 0.025f), i % 3 == 0 ? amber : cyan);
+                mote.localRotation = Quaternion.Euler(0, 0, angle * Mathf.Rad2Deg - 90f);
+            }
         }
 
         private Material MakeMaterial(Color color)
@@ -133,8 +188,8 @@ namespace FaillesAR
             rift = portal.transform;
             rift.SetParent(arena.transform, false);
             rift.localPosition = new Vector3(0f, 0.48f, 0.32f);
-            MakeRing(rift, 0.36f, violet);
-            MakeRing(rift, 0.28f, cyan);
+            MakePortal(rift);
+            if (previewRift != null) previewRift.gameObject.SetActive(false);
             SpawnCreature(0, cyan);
             SpawnCreature(1, violet);
             SpawnCreature(2, amber);
@@ -145,13 +200,13 @@ namespace FaillesAR
             Show("Vise une créature et appuie sur Impulsion.");
         }
 
-        private void MakeRing(Transform parent, float radius, Material material)
+        private void MakeRing(Transform parent, float radius, Material material, float thickness)
         {
             var line = new GameObject("Anneau").AddComponent<LineRenderer>();
             line.transform.SetParent(parent, false);
             line.useWorldSpace = false;
             line.loop = true;
-            line.widthMultiplier = 0.024f;
+            line.widthMultiplier = thickness;
             line.sharedMaterial = material;
             line.positionCount = 48;
             for (int i = 0; i < line.positionCount; i++)
@@ -176,7 +231,14 @@ namespace FaillesAR
         {
             var root = new GameObject("Créature lumineuse " + (index + 1)).transform;
             root.SetParent(arena.transform, false);
-            Shape(PrimitiveType.Sphere, root, Vector3.zero, Vector3.one * 0.24f, material);
+            var shell = Shape(PrimitiveType.Cube, root, Vector3.zero, new Vector3(0.19f, 0.19f, 0.19f), material);
+            shell.localRotation = Quaternion.Euler(30f, 35f, 45f);
+            Shape(PrimitiveType.Sphere, root, new Vector3(0, -0.03f, -0.10f),
+                new Vector3(0.17f, 0.13f, 0.056f), dark);
+            var orbit = new GameObject("Couronne").transform;
+            orbit.SetParent(root, false);
+            orbit.localRotation = Quaternion.Euler(57f, 0f, 0f);
+            MakeRing(orbit, 0.19f, material, 0.012f);
             Shape(PrimitiveType.Sphere, root, new Vector3(-0.047f, 0.035f, -0.105f), Vector3.one * 0.045f, dark);
             Shape(PrimitiveType.Sphere, root, new Vector3(0.047f, 0.035f, -0.105f), Vector3.one * 0.045f, dark);
             for (int i = 0; i < 5; i++)
@@ -191,6 +253,8 @@ namespace FaillesAR
         private void Update()
         {
             if (viewCamera == null) return;
+            if (previewRift != null && previewRift.gameObject.activeSelf)
+                previewRift.Rotate(Vector3.forward, 15f * Time.deltaTime, Space.Self);
             if (desktop && Keyboard.current != null)
             {
                 var keyboard = Keyboard.current;
@@ -319,58 +383,86 @@ namespace FaillesAR
             feedbackUntil = Time.unscaledTime + 2.5f;
         }
 
+        private static Texture2D Solid(Color color)
+        {
+            var texture = new Texture2D(1, 1);
+            texture.SetPixel(0, 0, color);
+            texture.Apply();
+            return texture;
+        }
+
         private void OnGUI()
         {
-            title ??= new GUIStyle(GUI.skin.label) { fontSize = 30, fontStyle = FontStyle.Bold, wordWrap = true };
-            body ??= new GUIStyle(GUI.skin.label) { fontSize = 16, wordWrap = true };
-            button ??= new GUIStyle(GUI.skin.button) { fontSize = 19, fontStyle = FontStyle.Bold };
-            title.normal.textColor = Color.white;
-            body.normal.textColor = Color.white;
-            float scale = Mathf.Max(0.5f, Mathf.Min(Screen.width / 820f, Screen.height / 390f));
-            GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1f));
-            Rect safe = Screen.safeArea;
-            float x = safe.x / scale + 12f;
-            float y = (Screen.height - safe.yMax) / scale + 10f;
-            float width = safe.width / scale - 24f;
-            float height = safe.height / scale - 20f;
-            bool active = phase == Phase.Hunt || phase == Phase.Seal;
-
-            if (active)
+            if (title == null)
             {
-                GUI.Label(new Rect(x, y, width, 45f), $"FAILLES AR   {Mathf.CeilToInt(remaining):00} s   •   {defeated}/3", title);
-                string objective = phase == Phase.Seal ? $"Sceller la faille  {sealHits}/3" : "Repère et dissipe les créatures.";
-                GUI.Label(new Rect(x, y + 43f, width, 34f), objective, body);
+                panelTexture = Solid(new Color(0.035f, 0.07f, 0.15f, 0.94f));
+                accentTexture = Solid(Ice);
+                title = new GUIStyle(GUI.skin.label) { fontSize = 39, fontStyle = FontStyle.Bold, wordWrap = true };
+                title.normal.textColor = Color.white;
+                body = new GUIStyle(GUI.skin.label) { fontSize = 17, wordWrap = true };
+                body.normal.textColor = new Color(0.81f, 0.87f, 0.96f);
+                eyebrow = new GUIStyle(body) { fontSize = 13, fontStyle = FontStyle.Bold };
+                eyebrow.normal.textColor = Ice;
+                button = new GUIStyle(GUI.skin.button) { fontSize = 17, fontStyle = FontStyle.Bold };
+                button.normal.background = button.hover.background = button.active.background = accentTexture;
+                button.normal.textColor = button.hover.textColor = button.active.textColor = Midnight;
             }
+
+            Rect safe = Screen.safeArea;
+            float scale = Mathf.Max(0.1f, Mathf.Min(safe.width / 820f, safe.height / 420f));
+            GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1f));
+            float x = safe.x / scale + 16f;
+            float y = (Screen.height - safe.yMax) / scale + 16f;
+            float width = safe.width / scale - 32f;
+            float height = safe.height / scale - 32f;
 
             if (phase == Phase.Setup || phase == Phase.Won || phase == Phase.Lost)
             {
-                GUILayout.BeginArea(new Rect(x, y, Mathf.Min(width, 475f), height), GUI.skin.box);
-                GUILayout.Label(phase == Phase.Won ? "Faille refermée !" : phase == Phase.Lost ? "Temps écoulé" : "FAILLES AR", title);
-                GUILayout.Label(desktop ? "Aperçu Unity : flèches pour viser, Espace pour lancer une impulsion."
-                    : "Reste sur place. Oriente l’iPhone vers une surface dégagée.", body);
-                if (GUILayout.Button(phase == Phase.Setup ? "Placer la faille" : "Rejouer", button, GUILayout.Height(50f)))
+                var panel = new Rect(x, y + (height - 320f) / 2f, Mathf.Min(width, 420f), 320f);
+                GUI.DrawTexture(panel, panelTexture);
+                GUI.DrawTexture(new Rect(panel.x, panel.y, 3f, panel.height), accentTexture);
+                GUILayout.BeginArea(new Rect(panel.x + 23f, panel.y + 20f, panel.width - 46f, panel.height - 40f));
+                GUILayout.Label("OBSERVATOIRE  /  PROTOCOLE DE CONFINEMENT", eyebrow);
+                GUILayout.Label(phase == Phase.Won ? "Station sauvée" : phase == Phase.Lost ? "Signal perdu" : "FAILLES AR", title);
+                GUILayout.Space(8f);
+                GUILayout.Label(phase == Phase.Won ? "Les trois anomalies ont été dissipées. La faille est scellée."
+                    : phase == Phase.Lost ? "La faille est encore ouverte. Recommence la mission."
+                    : "Une faille brouille les balises de l’observatoire. Dissipe les trois créatures lumineuses, puis referme le portail avant la fin du chrono.", body);
+                GUILayout.FlexibleSpace();
+                GUILayout.Label(desktop ? "Flèches : viser   •   Espace : impulsion" : "Vise une surface dégagée pour placer la faille.", eyebrow);
+                GUILayout.Space(8f);
+                if (GUILayout.Button(phase == Phase.Setup ? "Lancer la mission" : "Rejouer", button, GUILayout.Height(48f)))
                     PlaceArena();
-                if (Time.unscaledTime < feedbackUntil) GUILayout.Label(feedback, body);
+                if (Time.unscaledTime < feedbackUntil && phase == Phase.Setup) GUILayout.Label(feedback, body);
                 GUILayout.EndArea();
                 return;
             }
 
+            GUI.DrawTexture(new Rect(x, y, width, 70f), panelTexture);
+            GUI.Label(new Rect(x + 14f, y + 7f, width - 28f, 24f), "FAILLES AR  /  " + (phase == Phase.Seal ? "FERMER LE PORTAIL" : "DISSIPER LES CRÉATURES"), eyebrow);
+            GUI.Label(new Rect(x + 14f, y + 31f, width - 28f, 29f),
+                $"{Mathf.CeilToInt(remaining):00} s   •   " + (phase == Phase.Seal ? $"Impulsions  {sealHits}/3" : $"Créatures  {defeated}/3"), body);
+            GUI.DrawTexture(new Rect(x, y + 67f, width * (remaining / MissionDuration), 3f), accentTexture);
+
             float midX = Screen.width / scale * 0.5f;
             float midY = Screen.height / scale * 0.5f;
-            GUI.DrawTexture(new Rect(midX - 10f, midY - 1f, 20f, 2f), Texture2D.whiteTexture);
-            GUI.DrawTexture(new Rect(midX - 1f, midY - 10f, 2f, 20f), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(midX - 13f, midY - 1f, 26f, 2f), accentTexture);
+            GUI.DrawTexture(new Rect(midX - 1f, midY - 13f, 2f, 26f), accentTexture);
             bool tracked = desktop || ARSession.state == ARSessionState.SessionTracking;
-            GUI.Label(new Rect(x, y + height - 42f, width - 200f, 44f),
+            GUI.Label(new Rect(x, y + height - 46f, width - 185f, 46f),
                 !tracked ? "Suivi suspendu. Oriente l’iPhone vers la surface."
                 : Time.unscaledTime < feedbackUntil ? feedback : "", body);
-            GUI.enabled = tracked;
-            if (GUI.Button(new Rect(x + width - 165f, y + height - 57f, 165f, 57f), "Impulsion", button)) Pulse();
-            GUI.enabled = true;
+            bool wasEnabled = GUI.enabled;
+            GUI.enabled = wasEnabled && tracked;
+            if (GUI.Button(new Rect(x + width - 160f, y + height - 53f, 160f, 53f), "Impulsion", button)) Pulse();
+            GUI.enabled = wasEnabled;
         }
 
         private void OnDestroy()
         {
             foreach (var material in materials) Destroy(material);
+            if (panelTexture != null) Destroy(panelTexture);
+            if (accentTexture != null) Destroy(accentTexture);
             if (pulseSound != null) Destroy(pulseSound);
             if (clearSound != null) Destroy(clearSound);
         }
