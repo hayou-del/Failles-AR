@@ -57,6 +57,13 @@ namespace FaillesAR
         private Material suitMaterial, metalMaterial, crystalMaterial;
         private const float MissionDuration = 75f;
         private float remaining;
+        private const float MaxEnergy = 100f;
+        private const float GuardCost = 24f;
+        private const float AttackWarning = 1.2f;
+        private float shield, energy, attackAt, guardUntil, guardAt;
+        private bool attackAnnounced;
+        private string failureReason;
+        private Texture2D shieldTexture, dangerTexture, energyTexture, meterTrack;
         private float elapsed;
         private float nextPulse;
         private float feedbackUntil;
@@ -367,10 +374,11 @@ namespace FaillesAR
 
             float recoil = 1f - Mathf.Clamp01(age / 0.25f);
             float idle = Mathf.Sin(Time.unscaledTime * 2.2f) * 0.008f;
-            leftGlove.localPosition = new Vector3(-0.19f, -0.21f + idle, 0.49f);
+            float brace = Mathf.Clamp01((guardUntil - elapsed) / 0.18f);
+            leftGlove.localPosition = new Vector3(-0.19f + brace * 0.09f, -0.21f + idle + brace * 0.13f, 0.49f + brace * 0.10f);
             rightGlove.localPosition = new Vector3(0.19f - recoil * 0.045f,
                 -0.21f + idle + recoil * 0.065f, 0.50f + recoil * 0.08f);
-            leftGlove.localRotation = Quaternion.Euler(-17, 18, -13);
+            leftGlove.localRotation = Quaternion.Euler(-17 - 37f * brace, 18 + 20f * brace, -13);
             rightGlove.localRotation = Quaternion.Euler(-14 - recoil * 30f, -16, 12);
             pulseLight.intensity = recoil * (IsIon ? 3.2f : 4.3f);
             pulseLight.color = IsIon ? Ice : new Color(1f, 0.52f, 0.22f);
@@ -459,6 +467,11 @@ namespace FaillesAR
             pulseAt = -10f;
             SpawnWave();
             remaining = MissionDuration;
+            shield = energy = 100f;
+            attackAt = 7f;
+            guardAt = guardUntil = -10f;
+            attackAnnounced = false;
+            failureReason = "";
             elapsed = nextPulse = 0f;
             phase = Phase.Hunt;
             Show("Vise une créature et appuie sur Impulsion.");
@@ -581,6 +594,7 @@ namespace FaillesAR
                 if (keyboard.spaceKey.wasPressedThisFrame) Pulse();
                 if (keyboard.qKey.wasPressedThisFrame) Overload();
                 if (keyboard.eKey.wasPressedThisFrame) ToggleEquipment();
+                if (keyboard.leftShiftKey.wasPressedThisFrame) Guard();
             }
 
             AnimateHands();
@@ -620,9 +634,13 @@ namespace FaillesAR
             remaining = Mathf.Max(0f, remaining - Time.deltaTime);
             if (remaining <= 0f)
             {
+                failureReason = "Le temps est écoulé et la faille est encore ouverte.";
                 Finish(Phase.Lost);
                 return;
             }
+            energy = Mathf.Min(MaxEnergy, energy + 16f * Time.deltaTime);
+            if (phase == Phase.Hunt) UpdateRiftAttack();
+            if (phase == Phase.Lost) return;
             foreach (var creature in creatures)
             {
                 float offset = creature.Index - 1f;
@@ -641,7 +659,12 @@ namespace FaillesAR
                 Mathf.Lerp(0.025f, 1f, Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(elapsed / 0.85f))));
             float scale = 1f + Mathf.Sin(elapsed * 5f) * 0.09f;
             rift.localScale = Vector3.one * scale;
-            if (riftLight != null) riftLight.intensity = 1.35f + 0.45f * Mathf.Sin(elapsed * 4f);
+            if (riftLight != null)
+            {
+                bool warning = phase == Phase.Hunt && attackAt - elapsed <= AttackWarning;
+                riftLight.color = warning ? new Color(1f, 0.23f, 0.43f) : Ice;
+                riftLight.intensity = warning ? 2.2f : 1.35f + 0.45f * Mathf.Sin(elapsed * 4f);
+            }
         }
 
         private bool AimedAt(Vector3 target, float radius, out float distance)
@@ -652,10 +675,75 @@ namespace FaillesAR
             return distance > 0f && (delta - ray.direction * distance).sqrMagnitude < radius * radius;
         }
 
+        private void UpdateRiftAttack()
+        {
+            if (elapsed < attackAt)
+            {
+                if (!attackAnnounced && attackAt - elapsed <= AttackWarning)
+                {
+                    attackAnnounced = true;
+                    Burst(rift.position, amber);
+                }
+                return;
+            }
+
+            bool blocked = elapsed <= guardUntil;
+            bool perfect = blocked && elapsed - guardAt <= 0.35f;
+            shockAt = Time.unscaledTime;
+            if (blocked)
+            {
+                Burst(fracture.position + Vector3.up * 0.12f, cyan);
+                if (perfect)
+                {
+                    shield = Mathf.Min(100f, shield + 12f);
+                    charge = Mathf.Min(ChargeNeeded, charge + 2);
+                    score += 150;
+                    Show("Parade parfaite : +150 pts, bouclier et surcharge rechargés.");
+                }
+                else Show("Onde bloquée");
+            }
+            else
+            {
+                shield = Mathf.Max(0f, shield - (14f + wave * 4f));
+                streak = 0;
+                Show("Onde subie : bouclier affaibli");
+                if (shield <= 0f)
+                {
+                    failureReason = "Le bouclier a cédé sous une onde de la faille.";
+                    Finish(Phase.Lost);
+                    return;
+                }
+            }
+
+            attackAt = elapsed + Mathf.Max(3.8f, 7f - wave * 0.85f);
+            attackAnnounced = false;
+        }
+
+        private void Guard()
+        {
+            if (phase != Phase.Hunt || elapsed < guardUntil) return;
+            if (!desktop && ARSession.state != ARSessionState.SessionTracking) return;
+            if (energy < GuardCost)
+            {
+                Show("Énergie insuffisante pour parer.");
+                return;
+            }
+            energy -= GuardCost;
+            guardAt = elapsed;
+            guardUntil = elapsed + 0.62f;
+            Show("Parade active");
+        }
+
         private void Pulse()
         {
             if ((phase != Phase.Hunt && phase != Phase.Seal) || Time.unscaledTime < nextPulse) return;
             if (!desktop && ARSession.state != ARSessionState.SessionTracking) return;
+            if (energy < (IsIon ? 7f : 15f))
+            {
+                Show("Énergie faible. Laisse les gants se recharger.");
+                return;
+            }
+            energy -= IsIon ? 7f : 15f;
             nextPulse = Time.unscaledTime + (IsIon ? 0.27f : 0.61f);
             pulseTrail.sharedMaterial = IsIon ? cyan : amber;
             audioSource.PlayOneShot(pulseSound);
@@ -756,6 +844,8 @@ namespace FaillesAR
             if (wave < WaveCount)
             {
                 wave++;
+                attackAt = Mathf.Max(attackAt, elapsed + AttackWarning + 0.35f);
+                attackAnnounced = false;
                 SpawnWave();
                 Show($"Vague {wave}/{WaveCount}  •  les anomalies accélèrent");
             }
@@ -817,6 +907,10 @@ namespace FaillesAR
             if (title == null)
             {
                 panelTexture = Solid(new Color(0.035f, 0.07f, 0.15f, 0.94f));
+                shieldTexture = Solid(new Color(0.36f, 0.93f, 0.70f));
+                dangerTexture = Solid(new Color(1f, 0.30f, 0.47f));
+                energyTexture = Solid(new Color(0.54f, 0.63f, 1f));
+                meterTrack = Solid(new Color(0.16f, 0.22f, 0.33f));
                 accentTexture = Solid(Ice);
                 title = new GUIStyle(GUI.skin.label) { fontSize = 39, fontStyle = FontStyle.Bold, wordWrap = true };
                 title.normal.textColor = Color.white;
@@ -847,11 +941,11 @@ namespace FaillesAR
                 GUILayout.Label(phase == Phase.Won ? "Station sauvée" : phase == Phase.Lost ? "Signal perdu" : "FAILLES AR", title);
                 GUILayout.Space(8f);
                 GUILayout.Label(phase == Phase.Won ? "Les trois vagues ont été dissipées. La faille est scellée."
-                    : phase == Phase.Lost ? "La faille est encore ouverte. Recommence la mission."
+                    : phase == Phase.Lost ? failureReason
                     : "Sous l’observatoire, le sol s’ouvre. Les créatures aspirent la lumière des balises. Scelle la fissure avant que la station ne s’éteigne.", body);
                 GUILayout.Label(phase == Phase.Setup ? $"RECORD  {best:N0}" : $"SCORE  {score:N0}   /   RECORD  {best:N0}", eyebrow);
                 GUILayout.FlexibleSpace();
-                GUILayout.Label(desktop ? "Flèches : viser  •  Espace : impulsion  •  E : gant  •  Q : surcharge" : "Vise une surface dégagée pour placer la faille. Change de gant pendant la mission.", eyebrow);
+                GUILayout.Label(desktop ? "Flèches : viser  •  Espace : impulsion  •  Maj : parade  •  E : gant  •  Q : surcharge" : "Vise une surface dégagée pour placer la faille. Change de gant pendant la mission.", eyebrow);
                 GUILayout.Space(8f);
                 if (GUILayout.Button(phase == Phase.Setup ? "Lancer la mission" : "Rejouer", button, GUILayout.Height(48f)))
                     PlaceArena();
@@ -865,6 +959,16 @@ namespace FaillesAR
             GUI.Label(new Rect(x + 14f, y + 31f, width - 28f, 29f),
                 $"{Mathf.CeilToInt(remaining):00} s   /   {score:N0} pts   /   x{1 + Mathf.Min(streak / 4, 4)}   /   " + (phase == Phase.Seal ? $"Portail {sealHits}/3" : $"Vague {wave}/{WaveCount}   •   {defeated}/{CreatureCount}   •   {EquipmentName}"), body);
             GUI.DrawTexture(new Rect(x, y + 67f, width * (remaining / MissionDuration), 3f), accentTexture);
+            Meter(new Rect(x, y + 80f, 160f, 35f), "BOUCLIER", shield, shield < 35f ? dangerTexture : shieldTexture);
+            Meter(new Rect(x, y + 119f, 160f, 35f), "ÉNERGIE", energy, energyTexture);
+            if (phase == Phase.Hunt && attackAt - elapsed <= AttackWarning)
+            {
+                var warning = new Rect(x + (width - 270f) / 2f, y + 82f, 270f, 36f);
+                GUI.DrawTexture(warning, panelTexture);
+                GUI.DrawTexture(new Rect(warning.x, warning.yMax - 3f,
+                    warning.width * Mathf.Clamp01((attackAt - elapsed) / AttackWarning), 3f), dangerTexture);
+                GUI.Label(new Rect(warning.x + 10f, warning.y + 4f, 252f, 26f), "ONDE IMMINENTE — PARE !", body);
+            }
 
             float midX = Screen.width / scale * 0.5f;
             float midY = Screen.height / scale * 0.5f;
@@ -885,8 +989,25 @@ namespace FaillesAR
                     charge >= ChargeNeeded ? "Surcharge" : $"Charge {charge}/{ChargeNeeded}", button)) Overload();
                 GUI.enabled = wasEnabled && tracked;
             }
+            if (phase == Phase.Hunt)
+            {
+                GUI.enabled = wasEnabled && tracked && energy >= GuardCost && elapsed >= guardUntil;
+                if (GUI.Button(new Rect(x + width - 160f, y + height - 111f, 160f, 48f), "Parade", button)) Guard();
+            }
+            GUI.enabled = wasEnabled && tracked;
             if (GUI.Button(new Rect(x + width - 160f, y + height - 53f, 160f, 53f), "Impulsion", button)) Pulse();
             GUI.enabled = wasEnabled;
+        }
+
+        private void Meter(Rect bounds, string label, float value, Texture2D foreground)
+        {
+            GUI.DrawTexture(bounds, panelTexture);
+            GUI.Label(new Rect(bounds.x + 7f, bounds.y + 2f, bounds.width - 14f, 20f),
+                $"{label}  {Mathf.CeilToInt(value):00}%", eyebrow);
+            var track = new Rect(bounds.x + 8f, bounds.y + 23f, bounds.width - 16f, 5f);
+            GUI.DrawTexture(track, meterTrack);
+            track.width *= Mathf.Clamp01(value / 100f);
+            GUI.DrawTexture(track, foreground);
         }
 
         private void OnDestroy()
@@ -894,6 +1015,10 @@ namespace FaillesAR
             foreach (var material in materials) Destroy(material);
             foreach (var mesh in generatedMeshes) Destroy(mesh);
             if (panelTexture != null) Destroy(panelTexture);
+            if (shieldTexture != null) Destroy(shieldTexture);
+            if (dangerTexture != null) Destroy(dangerTexture);
+            if (energyTexture != null) Destroy(energyTexture);
+            if (meterTrack != null) Destroy(meterTrack);
             if (accentTexture != null) Destroy(accentTexture);
             if (pulseSound != null) Destroy(pulseSound);
             if (clearSound != null) Destroy(clearSound);
