@@ -44,6 +44,11 @@ namespace FaillesAR
         private const int WaveCount = 3;
         private const int CreatureCount = 9;
         private Transform handRig, leftGlove, rightGlove;
+        private readonly Transform[] leftEquipment = new Transform[2];
+        private readonly Transform[] rightEquipment = new Transform[2];
+        private int equipment;
+        private bool IsIon => equipment == 0;
+        private string EquipmentName => IsIon ? "Ion" : "Braise";
         private Light riftLight, pulseLight;
         private readonly List<Light> stationLights = new();
         private LineRenderer pulseTrail;
@@ -257,9 +262,13 @@ namespace FaillesAR
         {
             handRig = new GameObject("Gants de confinement").transform;
             handRig.SetParent(viewCamera.transform, false);
-            leftGlove = BuildGlove(-1f);
-            rightGlove = BuildGlove(1f);
-            pulseLight = AccentLight(rightGlove, new Vector3(0, 0, 0.10f), Ice, 0, 0.9f);
+            for (int i = 0; i < leftEquipment.Length; i++)
+            {
+                leftEquipment[i] = BuildGlove(-1f, i == 0);
+                rightEquipment[i] = BuildGlove(1f, i == 0);
+            }
+            SelectEquipment(0);
+            pulseLight = AccentLight(handRig, Vector3.zero, Ice, 0, 0.9f);
             pulseTrail = new GameObject("Traînée d’impulsion").AddComponent<LineRenderer>();
             pulseTrail.transform.SetParent(transform, false);
             pulseTrail.sharedMaterial = cyan;
@@ -269,15 +278,35 @@ namespace FaillesAR
             handRig.gameObject.SetActive(false);
         }
 
-        private Transform BuildGlove(float side)
+        private void SelectEquipment(int index)
         {
-            var glove = new GameObject(side < 0f ? "Gant gauche" : "Gant droit").transform;
+            equipment = index;
+            for (int i = 0; i < leftEquipment.Length; i++)
+            {
+                leftEquipment[i].gameObject.SetActive(i == equipment);
+                rightEquipment[i].gameObject.SetActive(i == equipment);
+            }
+            leftGlove = leftEquipment[equipment];
+            rightGlove = rightEquipment[equipment];
+        }
+
+        private void ToggleEquipment()
+        {
+            if (handRig == null || phase != Phase.Hunt) return;
+            SelectEquipment((equipment + 1) % leftEquipment.Length);
+            Show(IsIon ? "Ion équipé • rapide et précis" : "Braise équipé • ample et puissant");
+        }
+
+        private Transform BuildGlove(float side, bool ion)
+        {
+            Material trim = ion ? cyan : amber;
+            var glove = new GameObject((ion ? "Ion" : "Braise") + (side < 0f ? " gauche" : " droit")).transform;
             glove.SetParent(handRig, false);
             Shape(PrimitiveType.Sphere, glove, Vector3.zero, new Vector3(0.11f, 0.055f, 0.13f), suitMaterial);
             Shape(PrimitiveType.Cube, glove, new Vector3(0, -0.006f, -0.076f),
                 new Vector3(0.106f, 0.061f, 0.075f), metalMaterial);
             Shape(PrimitiveType.Cube, glove, new Vector3(0, 0.029f, -0.041f),
-                new Vector3(0.075f, 0.012f, 0.036f), cyan);
+                new Vector3(0.075f, 0.012f, 0.036f), trim);
             Shape(PrimitiveType.Sphere, glove, new Vector3(-side * 0.061f, 0.005f, 0.011f),
                 new Vector3(0.032f, 0.035f, 0.062f), suitMaterial).localRotation = Quaternion.Euler(0, -side * 27f, 0);
             for (int i = 0; i < 4; i++)
@@ -288,6 +317,41 @@ namespace FaillesAR
                     new Vector3(0.022f, 0.025f, length), suitMaterial);
                 Shape(PrimitiveType.Sphere, glove, new Vector3(x, 0.009f, 0.059f),
                     new Vector3(0.021f, 0.011f, 0.024f), metalMaterial);
+            }
+            var casing = Shape(PrimitiveType.Cube, glove, new Vector3(0, 0.027f, -0.019f),
+                new Vector3(ion ? 0.075f : 0.099f, 0.019f, 0.045f), metalMaterial);
+            casing.localRotation = Quaternion.Euler(0, 0, side * 9f);
+            for (int j = 0; j < 3; j++)
+            {
+                var rib = Shape(PrimitiveType.Cube, glove, new Vector3(0, -0.013f, -0.059f - j * 0.016f),
+                    new Vector3(0.103f + 0.004f * j, 0.060f, 0.005f), suitMaterial);
+                rib.localRotation = Quaternion.Euler(-8f, 0, 0);
+                for (int k = -1; k <= 1; k += 2)
+                    Shape(PrimitiveType.Sphere, glove, new Vector3(k * 0.037f, 0.026f, -0.054f - j * 0.013f),
+                        Vector3.one * 0.008f, trim);
+            }
+            for (int j = 0; j < 4; j++)
+            {
+                float x = (j - 1.5f) * 0.024f;
+                var plate = Shape(PrimitiveType.Cube, glove, new Vector3(x, 0.012f, 0.083f),
+                    new Vector3(0.016f, 0.009f, 0.015f), j % 2 == 0 ? metalMaterial : suitMaterial);
+                plate.localRotation = Quaternion.Euler(-12f, 0, 0);
+            }
+            if (ion)
+            {
+                Trace(glove, new[] { new Vector3(-0.035f, 0.038f, -0.033f), new Vector3(0f, 0.038f, -0.009f),
+                    new Vector3(0.035f, 0.038f, -0.033f) }, trim, 0.004f);
+            }
+            else
+            {
+                for (int j = -1; j <= 1; j += 2)
+                {
+                    var fin = Shape(PrimitiveType.Cube, glove, new Vector3(j * 0.052f, 0.025f, -0.023f),
+                        new Vector3(0.017f, 0.024f, 0.066f), metalMaterial);
+                    fin.localRotation = Quaternion.Euler(0f, j * 12f, -j * 17f);
+                    Shape(PrimitiveType.Cube, glove, new Vector3(j * 0.051f, 0.039f, -0.016f),
+                        new Vector3(0.008f, 0.006f, 0.052f), trim);
+                }
             }
             return glove;
         }
@@ -308,12 +372,14 @@ namespace FaillesAR
                 -0.21f + idle + recoil * 0.065f, 0.50f + recoil * 0.08f);
             leftGlove.localRotation = Quaternion.Euler(-17, 18, -13);
             rightGlove.localRotation = Quaternion.Euler(-14 - recoil * 30f, -16, 12);
-            pulseLight.intensity = recoil * 3.2f;
+            pulseLight.intensity = recoil * (IsIon ? 3.2f : 4.3f);
+            pulseLight.color = IsIon ? Ice : new Color(1f, 0.52f, 0.22f);
+            pulseLight.transform.position = rightGlove.TransformPoint(new Vector3(0, 0, 0.10f));
             if (pulseTrail.enabled)
             {
                 pulseTrail.SetPosition(0, rightGlove.TransformPoint(new Vector3(0, 0, 0.09f)));
                 pulseTrail.SetPosition(1, pulseEnd);
-                pulseTrail.widthMultiplier = Mathf.Lerp(0.004f, 0.026f, recoil);
+                pulseTrail.widthMultiplier = Mathf.Lerp(0.004f, IsIon ? 0.022f : 0.055f, recoil);
             }
         }
 
@@ -514,6 +580,7 @@ namespace FaillesAR
                 viewCamera.transform.Rotate(Vector3.right, pitch * 55f * Time.deltaTime, Space.Self);
                 if (keyboard.spaceKey.wasPressedThisFrame) Pulse();
                 if (keyboard.qKey.wasPressedThisFrame) Overload();
+                if (keyboard.eKey.wasPressedThisFrame) ToggleEquipment();
             }
 
             AnimateHands();
@@ -589,7 +656,8 @@ namespace FaillesAR
         {
             if ((phase != Phase.Hunt && phase != Phase.Seal) || Time.unscaledTime < nextPulse) return;
             if (!desktop && ARSession.state != ARSessionState.SessionTracking) return;
-            nextPulse = Time.unscaledTime + 0.32f;
+            nextPulse = Time.unscaledTime + (IsIon ? 0.27f : 0.61f);
+            pulseTrail.sharedMaterial = IsIon ? cyan : amber;
             audioSource.PlayOneShot(pulseSound);
             pulseAt = Time.unscaledTime;
             Ray ray = viewCamera.ViewportPointToRay(new Vector3(0.5f, 0.5f, 0));
@@ -619,7 +687,7 @@ namespace FaillesAR
             float nearest = float.PositiveInfinity;
             for (int i = 0; i < creatures.Count; i++)
             {
-                if (elapsed >= creatures[i].EmergesAt + 0.28f && AimedAt(creatures[i].Body.position, 0.18f, out float distance) && distance < nearest)
+                if (elapsed >= creatures[i].EmergesAt + 0.28f && AimedAt(creatures[i].Body.position, IsIon ? 0.145f : 0.225f, out float distance) && distance < nearest)
                 {
                     nearest = distance;
                     hit = i;
@@ -639,7 +707,8 @@ namespace FaillesAR
             int multiplier = 1 + Mathf.Min(streak / 4, 4);
             score += 25 * multiplier;
             Burst(creature.Body.position, creature.Health > 1 ? amber : cyan);
-            if (--creature.Health > 0)
+            creature.Health -= IsIon ? 1 : 2;
+            if (creature.Health > 0)
             {
                 Show("Touchée ! Encore une impulsion.");
                 return;
@@ -659,6 +728,7 @@ namespace FaillesAR
             pulseAt = Time.unscaledTime;
             pulseEnd = fracture.position;
             audioSource.PlayOneShot(clearSound);
+            pulseTrail.sharedMaterial = amber;
             Burst(fracture.position + Vector3.up * 0.2f, amber);
             for (int i = creatures.Count - 1; i >= 0; i--)
             {
@@ -781,7 +851,7 @@ namespace FaillesAR
                     : "Sous l’observatoire, le sol s’ouvre. Les créatures aspirent la lumière des balises. Scelle la fissure avant que la station ne s’éteigne.", body);
                 GUILayout.Label(phase == Phase.Setup ? $"RECORD  {best:N0}" : $"SCORE  {score:N0}   /   RECORD  {best:N0}", eyebrow);
                 GUILayout.FlexibleSpace();
-                GUILayout.Label(desktop ? "Flèches : viser   •   Espace : impulsion   •   Q : surcharge" : "Vise une surface dégagée pour placer la faille.", eyebrow);
+                GUILayout.Label(desktop ? "Flèches : viser  •  Espace : impulsion  •  E : gant  •  Q : surcharge" : "Vise une surface dégagée pour placer la faille. Change de gant pendant la mission.", eyebrow);
                 GUILayout.Space(8f);
                 if (GUILayout.Button(phase == Phase.Setup ? "Lancer la mission" : "Rejouer", button, GUILayout.Height(48f)))
                     PlaceArena();
@@ -793,7 +863,7 @@ namespace FaillesAR
             GUI.DrawTexture(new Rect(x, y, width, 70f), panelTexture);
             GUI.Label(new Rect(x + 14f, y + 7f, width - 28f, 24f), "FAILLES AR  /  " + (phase == Phase.Seal ? "FERMER LE PORTAIL" : "DISSIPER LES CRÉATURES"), eyebrow);
             GUI.Label(new Rect(x + 14f, y + 31f, width - 28f, 29f),
-                $"{Mathf.CeilToInt(remaining):00} s   /   {score:N0} pts   /   x{1 + Mathf.Min(streak / 4, 4)}   /   " + (phase == Phase.Seal ? $"Portail {sealHits}/3" : $"Vague {wave}/{WaveCount}   •   {defeated}/{CreatureCount}"), body);
+                $"{Mathf.CeilToInt(remaining):00} s   /   {score:N0} pts   /   x{1 + Mathf.Min(streak / 4, 4)}   /   " + (phase == Phase.Seal ? $"Portail {sealHits}/3" : $"Vague {wave}/{WaveCount}   •   {defeated}/{CreatureCount}   •   {EquipmentName}"), body);
             GUI.DrawTexture(new Rect(x, y + 67f, width * (remaining / MissionDuration), 3f), accentTexture);
 
             float midX = Screen.width / scale * 0.5f;
@@ -805,6 +875,8 @@ namespace FaillesAR
                 phase == Phase.Closing ? "La fissure se referme…" : !tracked ? "Suivi suspendu. Oriente l’iPhone vers la surface."
                 : Time.unscaledTime < feedbackUntil ? feedback : "", body);
             bool wasEnabled = GUI.enabled;
+            if (phase == Phase.Hunt && GUI.Button(new Rect(x + width - 158f, y + 10f, 145f, 43f),
+                $"Gant : {EquipmentName}", button)) ToggleEquipment();
             GUI.enabled = wasEnabled && tracked;
             if (phase == Phase.Hunt)
             {
