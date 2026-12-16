@@ -18,6 +18,7 @@ namespace FaillesAR
             public int Health;
             public int Index;
             public float EmergesAt;
+            public Transform Crown;
         }
 
         private readonly List<ARRaycastHit> hits = new();
@@ -30,11 +31,16 @@ namespace FaillesAR
         private GameObject arena;
         private Transform rift;
         private Transform fracture;
+        private Transform shockwave;
+        private float shockAt = -10f;
         private readonly List<Mesh> generatedMeshes = new();
         private float closureTime;
         private int defeated;
         private int sealHits;
         private int wave, score, streak, best;
+        private int charge;
+        private const int ChargeNeeded = 6;
+        private Mesh crystalMesh;
         private const int WaveCount = 3;
         private const int CreatureCount = 9;
         private Transform handRig, leftGlove, rightGlove;
@@ -109,6 +115,7 @@ namespace FaillesAR
             crystalMaterial = MakeLit(new Color(0.30f, 0.68f, 0.95f), 0.64f);
             crystalMaterial.EnableKeyword("_EMISSION");
             crystalMaterial.SetColor("_EmissionColor", new Color(0.09f, 0.27f, 0.46f));
+            crystalMesh = BuildCrystalMesh();
             if (viewCamera != null) BuildHands();
             if (desktop) BuildPreview();
         }
@@ -172,6 +179,20 @@ namespace FaillesAR
             }
 
             var mesh = new Mesh { name = "Surface de la fissure", vertices = vertices, triangles = triangles.ToArray() };
+            for (int i = 0; i < spine.Length - 1; i++)
+            {
+                Vector3 center = (spine[i] + spine[i + 1]) * 0.5f;
+                float width = Mathf.Max(widths[i], widths[i + 1]);
+                Shape(PrimitiveType.Sphere, parent, center + Vector3.up * 0.001f,
+                    new Vector3(0.21f, 0.012f, width * 1.35f), i % 2 == 0 ? violet : cyan);
+                Vector3 edge = vertices[i * 2] + new Vector3(0f, 0.021f, 0.047f);
+                for (int j = 0; j < 2; j++)
+                {
+                    var fragment = Crystal(parent, edge + Vector3.right * j * 0.051f,
+                        new Vector3(0.026f, 0.055f + j * 0.019f, 0.027f), j == 0 ? dark : violet);
+                    fragment.localRotation = Quaternion.Euler(32f + i * 9f, i * 37f, -28f + j * 43f);
+                }
+            }
             mesh.RecalculateNormals();
             generatedMeshes.Add(mesh);
             var surface = new GameObject("Ouverture");
@@ -354,11 +375,19 @@ namespace FaillesAR
             fracture.SetParent(arena.transform, false);
             fracture.localPosition = new Vector3(0f, 0.012f, 0.32f);
             MakeFracture(fracture);
+            shockwave = new GameObject("Onde de confinement").transform;
+            shockwave.SetParent(arena.transform, false);
+            shockwave.localPosition = fracture.localPosition + Vector3.up * 0.024f;
+            shockwave.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            MakeRing(shockwave, 0.8f, amber, 0.014f);
+            MakeRing(shockwave, 0.72f, cyan, 0.01f);
+            shockwave.gameObject.SetActive(false);
+            shockAt = -10f;
             fracture.localScale = new Vector3(1f, 1f, 0.025f);
             MakePortal(rift);
             riftLight = AccentLight(arena.transform, rift.localPosition, Ice, 1.4f, 1.6f);
             if (previewRift != null) previewRift.gameObject.SetActive(false);
-            defeated = sealHits = score = streak = 0;
+            defeated = sealHits = score = streak = charge = 0;
             wave = 1;
             elapsed = 0f;
             pulseAt = -10f;
@@ -396,6 +425,48 @@ namespace FaillesAR
             return shape.transform;
         }
 
+        private Mesh BuildCrystalMesh()
+        {
+            const int sides = 6;
+            Vector3[] ring = new Vector3[sides];
+            for (int i = 0; i < sides; i++)
+            {
+                float angle = i * Mathf.PI * 2f / sides;
+                ring[i] = new Vector3(Mathf.Cos(angle) * 0.5f, 0.10f * (i % 2), Mathf.Sin(angle) * 0.5f);
+            }
+            var vertices = new List<Vector3>();
+            var triangles = new List<int>();
+            void Face(Vector3 a, Vector3 b, Vector3 c)
+            {
+                int index = vertices.Count;
+                vertices.AddRange(new[] { a, b, c });
+                triangles.AddRange(new[] { index, index + 1, index + 2 });
+            }
+            for (int i = 0; i < sides; i++)
+            {
+                Vector3 a = ring[i], b = ring[(i + 1) % sides];
+                Face(a, new Vector3(0.07f, 0.60f, 0), b);
+                Face(a, b, new Vector3(-0.03f, -0.47f, 0.06f));
+            }
+            var mesh = new Mesh { name = "Cristal taillé" };
+            mesh.SetVertices(vertices);
+            mesh.SetTriangles(triangles, 0);
+            mesh.RecalculateNormals();
+            generatedMeshes.Add(mesh);
+            return mesh;
+        }
+
+        private Transform Crystal(Transform parent, Vector3 position, Vector3 scale, Material material)
+        {
+            var shard = new GameObject("Éclat facetté");
+            shard.transform.SetParent(parent, false);
+            shard.transform.localPosition = position;
+            shard.transform.localScale = scale;
+            shard.AddComponent<MeshFilter>().sharedMesh = crystalMesh;
+            shard.AddComponent<MeshRenderer>().sharedMaterial = material;
+            return shard.transform;
+        }
+
         private void SpawnWave()
         {
             SpawnCreature(0, cyan, wave == 3 ? 3 : 2);
@@ -407,26 +478,26 @@ namespace FaillesAR
         {
             var root = new GameObject("Créature lumineuse " + (index + 1)).transform;
             root.SetParent(arena.transform, false);
-            var shell = Shape(PrimitiveType.Cube, root, Vector3.zero, new Vector3(0.19f, 0.19f, 0.19f), crystalMaterial);
-            shell.localRotation = Quaternion.Euler(30f, 35f, 45f);
-            Shape(PrimitiveType.Sphere, root, new Vector3(0, -0.03f, -0.10f),
-                new Vector3(0.17f, 0.13f, 0.056f), dark);
+            float size = index == 1 ? 0.33f : 0.27f;
+            var shell = Crystal(root, Vector3.zero, new Vector3(0.18f, size, 0.19f), crystalMaterial);
+            shell.localRotation = Quaternion.Euler(12f, 22f, index == 0 ? -15f : 15f);
             var orbit = new GameObject("Couronne").transform;
             orbit.SetParent(root, false);
             orbit.localRotation = Quaternion.Euler(57f, 0f, 0f);
-            MakeRing(orbit, 0.19f, material, 0.012f);
-            Shape(PrimitiveType.Sphere, root, new Vector3(-0.047f, 0.035f, -0.105f), Vector3.one * 0.045f, dark);
-            Shape(PrimitiveType.Sphere, root, new Vector3(0.047f, 0.035f, -0.105f), Vector3.one * 0.045f, dark);
-            for (int i = 0; i < 5; i++)
+            MakeRing(orbit, 0.18f, material, 0.008f);
+            int shardCount = 3 + index;
+            for (int i = 0; i < shardCount; i++)
             {
-                float angle = i * Mathf.PI * 2f / 5f;
-                Shape(PrimitiveType.Sphere, root, new Vector3(Mathf.Cos(angle), Mathf.Sin(angle), 0f) * 0.16f,
-                    Vector3.one * 0.037f, material);
+                float angle = i * Mathf.PI * 2f / shardCount;
+                var fragment = Crystal(root, new Vector3(Mathf.Cos(angle) * 0.14f, Mathf.Sin(angle) * 0.13f, 0),
+                    new Vector3(0.067f, 0.19f - 0.013f * i, 0.065f), i % 2 == 0 ? material : crystalMaterial);
+                fragment.localRotation = Quaternion.Euler(20, i * 40f, angle * Mathf.Rad2Deg - 90f);
             }
+            Shape(PrimitiveType.Sphere, root, new Vector3(0f, 0.026f, -0.09f), Vector3.one * 0.052f, material);
             root.localPosition = new Vector3(0f, 0.025f, 0.32f);
             root.localScale = Vector3.zero;
             creatures.Add(new Creature { Body = root, Index = index, Health = health,
-                EmergesAt = elapsed + 0.18f + index * 0.22f });
+                EmergesAt = elapsed + 0.18f + index * 0.22f, Crown = orbit });
         }
 
         private void Update()
@@ -442,9 +513,17 @@ namespace FaillesAR
                 viewCamera.transform.Rotate(Vector3.up, yaw * 55f * Time.deltaTime, Space.World);
                 viewCamera.transform.Rotate(Vector3.right, pitch * 55f * Time.deltaTime, Space.Self);
                 if (keyboard.spaceKey.wasPressedThisFrame) Pulse();
+                if (keyboard.qKey.wasPressedThisFrame) Overload();
             }
 
             AnimateHands();
+            if (shockwave != null)
+            {
+                float age = Time.unscaledTime - shockAt;
+                bool expanding = age < 0.56f;
+                shockwave.gameObject.SetActive(expanding);
+                if (expanding) shockwave.localScale = Vector3.one * Mathf.Lerp(0.08f, 1.3f, age / 0.56f);
+            }
             if (phase == Phase.Closing)
             {
                 closureTime += Time.deltaTime;
@@ -487,6 +566,7 @@ namespace FaillesAR
                     Mathf.Clamp01((elapsed - creature.EmergesAt) / 0.65f));
                 creature.Body.localPosition = Vector3.Lerp(new Vector3(0, 0.025f, 0.32f), flight, emergence);
                 creature.Body.localScale = Vector3.one * emergence;
+                creature.Crown.Rotate(Vector3.forward, (32f + 14f * creature.Index) * Time.deltaTime, Space.Self);
                 creature.Body.rotation = Quaternion.LookRotation(creature.Body.position - viewCamera.transform.position);
             }
             rift.Rotate(Vector3.up, 18f * Time.deltaTime, Space.World);
@@ -529,6 +609,7 @@ namespace FaillesAR
                     Burst(rift.position, cyan);
                     score += 300 + Mathf.CeilToInt(remaining) * 10;
                     closureTime = 0f;
+                    shockAt = Time.unscaledTime;
                     phase = Phase.Closing;
                 }
                 return;
@@ -554,6 +635,7 @@ namespace FaillesAR
             var creature = creatures[hit];
             pulseEnd = creature.Body.position;
             streak++;
+            charge = Mathf.Min(ChargeNeeded, charge + 1);
             int multiplier = 1 + Mathf.Min(streak / 4, 4);
             score += 25 * multiplier;
             Burst(creature.Body.position, creature.Health > 1 ? amber : cyan);
@@ -562,11 +644,44 @@ namespace FaillesAR
                 Show("Touchée ! Encore une impulsion.");
                 return;
             }
-            Destroy(creature.Body.gameObject);
-            creatures.RemoveAt(hit);
+            Defeat(hit, multiplier);
+            AdvanceWaveIfEmpty();
+        }
+
+        private void Overload()
+        {
+            if (phase != Phase.Hunt || charge < ChargeNeeded || Time.unscaledTime < nextPulse) return;
+            if (!desktop && ARSession.state != ARSessionState.SessionTracking) return;
+
+            charge = 0;
+            shockAt = Time.unscaledTime;
+            nextPulse = Time.unscaledTime + 0.55f;
+            pulseAt = Time.unscaledTime;
+            pulseEnd = fracture.position;
+            audioSource.PlayOneShot(clearSound);
+            Burst(fracture.position + Vector3.up * 0.2f, amber);
+            for (int i = creatures.Count - 1; i >= 0; i--)
+            {
+                var creature = creatures[i];
+                if (elapsed < creature.EmergesAt) continue;
+                Burst(creature.Body.position, amber);
+                if (--creature.Health == 0) Defeat(i, 1);
+            }
+            Show("Surcharge : toutes les anomalies apparues sont touchées.");
+            AdvanceWaveIfEmpty();
+        }
+
+        private void Defeat(int index, int multiplier)
+        {
+            Destroy(creatures[index].Body.gameObject);
+            creatures.RemoveAt(index);
             defeated++;
             score += 100 * multiplier;
-            Show($"+{125 * multiplier}  •  combo x{multiplier}");
+            Show($"Anomalie dissipée  •  combo x{multiplier}");
+        }
+
+        private void AdvanceWaveIfEmpty()
+        {
             if (creatures.Count != 0) return;
             if (wave < WaveCount)
             {
@@ -666,7 +781,7 @@ namespace FaillesAR
                     : "Sous l’observatoire, le sol s’ouvre. Les créatures aspirent la lumière des balises. Scelle la fissure avant que la station ne s’éteigne.", body);
                 GUILayout.Label(phase == Phase.Setup ? $"RECORD  {best:N0}" : $"SCORE  {score:N0}   /   RECORD  {best:N0}", eyebrow);
                 GUILayout.FlexibleSpace();
-                GUILayout.Label(desktop ? "Flèches : viser   •   Espace : impulsion" : "Vise une surface dégagée pour placer la faille.", eyebrow);
+                GUILayout.Label(desktop ? "Flèches : viser   •   Espace : impulsion   •   Q : surcharge" : "Vise une surface dégagée pour placer la faille.", eyebrow);
                 GUILayout.Space(8f);
                 if (GUILayout.Button(phase == Phase.Setup ? "Lancer la mission" : "Rejouer", button, GUILayout.Height(48f)))
                     PlaceArena();
@@ -686,11 +801,18 @@ namespace FaillesAR
             GUI.DrawTexture(new Rect(midX - 13f, midY - 1f, 26f, 2f), accentTexture);
             GUI.DrawTexture(new Rect(midX - 1f, midY - 13f, 2f, 26f), accentTexture);
             bool tracked = phase != Phase.Closing && (desktop || ARSession.state == ARSessionState.SessionTracking);
-            GUI.Label(new Rect(x, y + height - 46f, width - 185f, 46f),
+            GUI.Label(new Rect(x, y + height - 46f, width - 345f, 46f),
                 phase == Phase.Closing ? "La fissure se referme…" : !tracked ? "Suivi suspendu. Oriente l’iPhone vers la surface."
                 : Time.unscaledTime < feedbackUntil ? feedback : "", body);
             bool wasEnabled = GUI.enabled;
             GUI.enabled = wasEnabled && tracked;
+            if (phase == Phase.Hunt)
+            {
+                GUI.enabled = wasEnabled && tracked && charge >= ChargeNeeded;
+                if (GUI.Button(new Rect(x + width - 327f, y + height - 53f, 153f, 53f),
+                    charge >= ChargeNeeded ? "Surcharge" : $"Charge {charge}/{ChargeNeeded}", button)) Overload();
+                GUI.enabled = wasEnabled && tracked;
+            }
             if (GUI.Button(new Rect(x + width - 160f, y + height - 53f, 160f, 53f), "Impulsion", button)) Pulse();
             GUI.enabled = wasEnabled;
         }
