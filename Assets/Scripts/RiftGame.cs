@@ -10,13 +10,14 @@ namespace FaillesAR
 {
     public sealed class RiftGame : MonoBehaviour
     {
-        private enum Phase { Setup, Hunt, Seal, Won, Lost }
+        private enum Phase { Setup, Hunt, Seal, Closing, Won, Lost }
 
         private sealed class Creature
         {
             public Transform Body;
             public int Health;
             public int Index;
+            public float EmergesAt;
         }
 
         private readonly List<ARRaycastHit> hits = new();
@@ -28,6 +29,9 @@ namespace FaillesAR
         private ARSession session;
         private GameObject arena;
         private Transform rift;
+        private Transform fracture;
+        private readonly List<Mesh> generatedMeshes = new();
+        private float closureTime;
         private int defeated;
         private int sealHits;
         private int wave, score, streak, best;
@@ -35,6 +39,7 @@ namespace FaillesAR
         private const int CreatureCount = 9;
         private Transform handRig, leftGlove, rightGlove;
         private Light riftLight, pulseLight;
+        private readonly List<Light> stationLights = new();
         private LineRenderer pulseTrail;
         private Vector3 pulseEnd;
         private float pulseAt = -10f;
@@ -113,8 +118,8 @@ namespace FaillesAR
             var room = new GameObject("Observatoire de démonstration").transform;
             var wall = MakeLit(new Color(0.09f, 0.12f, 0.19f), 0.3f);
             var trim = MakeLit(new Color(0.21f, 0.29f, 0.40f), 0.43f);
-            AccentLight(room, new Vector3(-1.9f, 1.3f, 0.7f), Ice, 2.4f, 5f);
-            AccentLight(room, new Vector3(2f, 1.8f, 2.6f), new Color(0.67f, 0.32f, 1f), 2.0f, 5f);
+            stationLights.Add(AccentLight(room, new Vector3(-1.9f, 1.3f, 0.7f), Ice, 2.4f, 5f));
+            stationLights.Add(AccentLight(room, new Vector3(2f, 1.8f, 2.6f), new Color(0.67f, 0.32f, 1f), 2.0f, 5f));
             Shape(PrimitiveType.Cube, room, new Vector3(0, 1.5f, 4.8f), new Vector3(10, 3, 0.1f), wall);
             var grid = MakeMaterial(new Color(0.20f, 0.31f, 0.45f));
             for (int i = -9; i <= 9; i++)
@@ -137,24 +142,72 @@ namespace FaillesAR
 
             previewRift = new GameObject("Faille de prévisualisation").transform;
             previewRift.SetParent(room, false);
-            previewRift.position = new Vector3(0.65f, 0.91f, 0.8f);
-            MakePortal(previewRift);
+            previewRift.position = new Vector3(0.65f, 0.012f, 0.8f);
+            MakeFracture(previewRift);
+            var monument = new GameObject("Signal suspendu").transform;
+            monument.SetParent(previewRift, false);
+            monument.localPosition = Vector3.up * 0.53f;
+            MakePortal(monument);
+        }
+
+        private void MakeFracture(Transform parent)
+        {
+            var spine = new[]
+            {
+                new Vector3(-0.62f, 0f, 0.12f), new Vector3(-0.36f, 0f, -0.045f),
+                new Vector3(-0.16f, 0f, 0.072f), new Vector3(0.04f, 0f, -0.09f),
+                new Vector3(0.24f, 0f, -0.01f), new Vector3(0.39f, 0f, -0.17f),
+                new Vector3(0.65f, 0f, -0.115f)
+            };
+            var vertices = new Vector3[spine.Length * 2];
+            var triangles = new List<int>();
+            float[] widths = { 0.008f, 0.045f, 0.105f, 0.12f, 0.065f, 0.035f, 0.008f };
+            for (int i = 0; i < spine.Length; i++)
+            {
+                vertices[i * 2] = spine[i] + Vector3.forward * widths[i];
+                vertices[i * 2 + 1] = spine[i] - Vector3.forward * widths[i] * 0.78f;
+                if (i == spine.Length - 1) continue;
+                int v = i * 2;
+                triangles.AddRange(new[] { v, v + 2, v + 1, v + 1, v + 2, v + 3 });
+            }
+
+            var mesh = new Mesh { name = "Surface de la fissure", vertices = vertices, triangles = triangles.ToArray() };
+            mesh.RecalculateNormals();
+            generatedMeshes.Add(mesh);
+            var surface = new GameObject("Ouverture");
+            surface.transform.SetParent(parent, false);
+            surface.AddComponent<MeshFilter>().sharedMesh = mesh;
+            surface.AddComponent<MeshRenderer>().sharedMaterial = dark;
+
+            for (int edge = 0; edge < 2; edge++)
+            {
+                var rim = new Vector3[spine.Length];
+                for (int i = 0; i < rim.Length; i++) rim[i] = vertices[i * 2 + edge] + Vector3.up * 0.004f;
+                Trace(parent, rim, violet, 0.034f);
+                Trace(parent, rim, cyan, 0.009f);
+            }
+            Trace(parent, new[] {spine[2], new Vector3(-0.24f, 0, 0.25f), new Vector3(-0.44f, 0, 0.31f)}, violet, 0.014f);
+            Trace(parent, new[] {spine[4], new Vector3(0.16f, 0, 0.19f), new Vector3(0.30f, 0, 0.28f)}, cyan, 0.012f);
+        }
+
+        private void Trace(Transform parent, Vector3[] points, Material ink, float width)
+        {
+            var trail = new GameObject("Veine lumineuse").AddComponent<LineRenderer>();
+            trail.transform.SetParent(parent, false);
+            trail.useWorldSpace = false;
+            trail.widthMultiplier = width;
+            trail.sharedMaterial = ink;
+            trail.positionCount = points.Length;
+            trail.SetPositions(points);
         }
 
         private void MakePortal(Transform portal)
         {
-            MakeRing(portal, 0.40f, violet, 0.045f);
-            MakeRing(portal, 0.345f, cyan, 0.024f);
-            MakeRing(portal, 0.29f, violet, 0.012f);
-            Shape(PrimitiveType.Sphere, portal, Vector3.zero, new Vector3(0.52f, 0.52f, 0.025f), dark);
-            for (int i = 0; i < 12; i++)
-            {
-                float angle = i * Mathf.PI / 6f;
-                Vector3 direction = new(Mathf.Cos(angle), Mathf.Sin(angle), 0f);
-                var mote = Shape(PrimitiveType.Cube, portal, direction * (0.45f + 0.035f * (i % 3)),
-                    new Vector3(0.028f, 0.067f, 0.025f), i % 3 == 0 ? amber : cyan);
-                mote.localRotation = Quaternion.Euler(0, 0, angle * Mathf.Rad2Deg - 90f);
-            }
+            Trace(portal, new[] { new Vector3(0, -0.28f, 0), new Vector3(-0.16f, 0.1f, 0),
+                new Vector3(0, 0.32f, 0), new Vector3(0.16f, 0.1f, 0), new Vector3(0, -0.28f, 0) }, cyan, 0.019f);
+            var core = Shape(PrimitiveType.Sphere, portal, new Vector3(0, 0.07f, 0),
+                new Vector3(0.14f, 0.27f, 0.09f), violet);
+            core.localRotation = Quaternion.Euler(0, 0, 16f);
         }
 
         private Material MakeLit(Color color, float gloss)
@@ -282,6 +335,11 @@ namespace FaillesAR
             }
 
             if (arena != null) Destroy(arena);
+            foreach (var light in stationLights)
+            {
+                light.intensity = 0.85f;
+                light.color = Ice;
+            }
             creatures.Clear();
             arena = new GameObject("Arène");
             arena.transform.position = center;
@@ -291,12 +349,18 @@ namespace FaillesAR
             var portal = new GameObject("Faille");
             rift = portal.transform;
             rift.SetParent(arena.transform, false);
-            rift.localPosition = new Vector3(0f, 0.48f, 0.32f);
+            rift.localPosition = new Vector3(0f, 0.38f, 0.32f);
+            fracture = new GameObject("Fissure au sol").transform;
+            fracture.SetParent(arena.transform, false);
+            fracture.localPosition = new Vector3(0f, 0.012f, 0.32f);
+            MakeFracture(fracture);
+            fracture.localScale = new Vector3(1f, 1f, 0.025f);
             MakePortal(rift);
             riftLight = AccentLight(arena.transform, rift.localPosition, Ice, 1.4f, 1.6f);
             if (previewRift != null) previewRift.gameObject.SetActive(false);
             defeated = sealHits = score = streak = 0;
             wave = 1;
+            elapsed = 0f;
             pulseAt = -10f;
             SpawnWave();
             remaining = MissionDuration;
@@ -359,14 +423,17 @@ namespace FaillesAR
                 Shape(PrimitiveType.Sphere, root, new Vector3(Mathf.Cos(angle), Mathf.Sin(angle), 0f) * 0.16f,
                     Vector3.one * 0.037f, material);
             }
-            creatures.Add(new Creature { Body = root, Index = index, Health = health });
+            root.localPosition = new Vector3(0f, 0.025f, 0.32f);
+            root.localScale = Vector3.zero;
+            creatures.Add(new Creature { Body = root, Index = index, Health = health,
+                EmergesAt = elapsed + 0.18f + index * 0.22f });
         }
 
         private void Update()
         {
             if (viewCamera == null) return;
             if (previewRift != null && previewRift.gameObject.activeSelf)
-                previewRift.Rotate(Vector3.forward, 15f * Time.deltaTime, Space.Self);
+                previewRift.localScale = Vector3.one * (0.96f + 0.04f * Mathf.Sin(Time.unscaledTime * 3f));
             if (desktop && Keyboard.current != null)
             {
                 var keyboard = Keyboard.current;
@@ -378,6 +445,29 @@ namespace FaillesAR
             }
 
             AnimateHands();
+            if (phase == Phase.Closing)
+            {
+                closureTime += Time.deltaTime;
+                float open = 1f - Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(closureTime / 1.1f));
+                fracture.localScale = new Vector3(Mathf.Max(0.02f, open), 1f, Mathf.Max(0.013f, open));
+                rift.localScale = Vector3.one * open;
+                riftLight.intensity = 2.5f * open;
+                foreach (var light in stationLights)
+                {
+                    light.intensity = Mathf.Lerp(0.85f, 2.7f, 1f - open);
+                    light.color = Color.Lerp(Ice, new Color(1f, 0.72f, 0.39f), 1f - open);
+                }
+                if (closureTime >= 1.1f)
+                {
+                    fracture.gameObject.SetActive(false);
+                    rift.gameObject.SetActive(false);
+                    riftLight.enabled = false;
+                    audioSource.PlayOneShot(clearSound);
+                    Burst(fracture.position + Vector3.up * 0.06f, amber);
+                    Finish(Phase.Won);
+                }
+                return;
+            }
             if (phase != Phase.Hunt && phase != Phase.Seal) return;
             if (!desktop && ARSession.state != ARSessionState.SessionTracking) return;
             elapsed += Time.deltaTime;
@@ -391,11 +481,17 @@ namespace FaillesAR
             {
                 float offset = creature.Index - 1f;
                 float t = elapsed * (1.35f + wave * 0.28f + creature.Index * 0.25f) + creature.Index;
-                creature.Body.localPosition = new Vector3(offset * 0.42f + Mathf.Sin(t) * 0.19f,
+                Vector3 flight = new Vector3(offset * 0.42f + Mathf.Sin(t) * 0.19f,
                     0.48f + Mathf.Sin(t * 1.2f) * 0.11f, -0.16f + Mathf.Cos(t) * 0.13f);
+                float emergence = Mathf.SmoothStep(0f, 1f,
+                    Mathf.Clamp01((elapsed - creature.EmergesAt) / 0.65f));
+                creature.Body.localPosition = Vector3.Lerp(new Vector3(0, 0.025f, 0.32f), flight, emergence);
+                creature.Body.localScale = Vector3.one * emergence;
                 creature.Body.rotation = Quaternion.LookRotation(creature.Body.position - viewCamera.transform.position);
             }
-            rift.Rotate(Vector3.forward, 32f * Time.deltaTime, Space.Self);
+            rift.Rotate(Vector3.up, 18f * Time.deltaTime, Space.World);
+            fracture.localScale = new Vector3(1f, 1f,
+                Mathf.Lerp(0.025f, 1f, Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(elapsed / 0.85f))));
             float scale = 1f + Mathf.Sin(elapsed * 5f) * 0.09f;
             rift.localScale = Vector3.one * scale;
             if (riftLight != null) riftLight.intensity = 1.35f + 0.45f * Mathf.Sin(elapsed * 4f);
@@ -431,11 +527,9 @@ namespace FaillesAR
                 if (sealHits == 3)
                 {
                     Burst(rift.position, cyan);
-                    rift.gameObject.SetActive(false);
-                    audioSource.PlayOneShot(clearSound);
-                    if (riftLight != null) riftLight.enabled = false;
                     score += 300 + Mathf.CeilToInt(remaining) * 10;
-                    Finish(Phase.Won);
+                    closureTime = 0f;
+                    phase = Phase.Closing;
                 }
                 return;
             }
@@ -444,7 +538,7 @@ namespace FaillesAR
             float nearest = float.PositiveInfinity;
             for (int i = 0; i < creatures.Count; i++)
             {
-                if (AimedAt(creatures[i].Body.position, 0.18f, out float distance) && distance < nearest)
+                if (elapsed >= creatures[i].EmergesAt + 0.28f && AimedAt(creatures[i].Body.position, 0.18f, out float distance) && distance < nearest)
                 {
                     nearest = distance;
                     hit = i;
@@ -564,12 +658,12 @@ namespace FaillesAR
                 GUI.DrawTexture(panel, panelTexture);
                 GUI.DrawTexture(new Rect(panel.x, panel.y, 3f, panel.height), accentTexture);
                 GUILayout.BeginArea(new Rect(panel.x + 23f, panel.y + 20f, panel.width - 46f, panel.height - 40f));
-                GUILayout.Label("OBSERVATOIRE  /  PROTOCOLE DE CONFINEMENT", eyebrow);
+                GUILayout.Label("AUBE SUR LE DÉTROIT", eyebrow);
                 GUILayout.Label(phase == Phase.Won ? "Station sauvée" : phase == Phase.Lost ? "Signal perdu" : "FAILLES AR", title);
                 GUILayout.Space(8f);
                 GUILayout.Label(phase == Phase.Won ? "Les trois vagues ont été dissipées. La faille est scellée."
                     : phase == Phase.Lost ? "La faille est encore ouverte. Recommence la mission."
-                    : "Une faille brouille les balises de l’observatoire. Dissipe trois vagues de créatures, puis scelle la faille avant la fin du chrono.", body);
+                    : "Sous l’observatoire, le sol s’ouvre. Les créatures aspirent la lumière des balises. Scelle la fissure avant que la station ne s’éteigne.", body);
                 GUILayout.Label(phase == Phase.Setup ? $"RECORD  {best:N0}" : $"SCORE  {score:N0}   /   RECORD  {best:N0}", eyebrow);
                 GUILayout.FlexibleSpace();
                 GUILayout.Label(desktop ? "Flèches : viser   •   Espace : impulsion" : "Vise une surface dégagée pour placer la faille.", eyebrow);
@@ -591,9 +685,9 @@ namespace FaillesAR
             float midY = Screen.height / scale * 0.5f;
             GUI.DrawTexture(new Rect(midX - 13f, midY - 1f, 26f, 2f), accentTexture);
             GUI.DrawTexture(new Rect(midX - 1f, midY - 13f, 2f, 26f), accentTexture);
-            bool tracked = desktop || ARSession.state == ARSessionState.SessionTracking;
+            bool tracked = phase != Phase.Closing && (desktop || ARSession.state == ARSessionState.SessionTracking);
             GUI.Label(new Rect(x, y + height - 46f, width - 185f, 46f),
-                !tracked ? "Suivi suspendu. Oriente l’iPhone vers la surface."
+                phase == Phase.Closing ? "La fissure se referme…" : !tracked ? "Suivi suspendu. Oriente l’iPhone vers la surface."
                 : Time.unscaledTime < feedbackUntil ? feedback : "", body);
             bool wasEnabled = GUI.enabled;
             GUI.enabled = wasEnabled && tracked;
@@ -604,6 +698,7 @@ namespace FaillesAR
         private void OnDestroy()
         {
             foreach (var material in materials) Destroy(material);
+            foreach (var mesh in generatedMeshes) Destroy(mesh);
             if (panelTexture != null) Destroy(panelTexture);
             if (accentTexture != null) Destroy(accentTexture);
             if (pulseSound != null) Destroy(pulseSound);
