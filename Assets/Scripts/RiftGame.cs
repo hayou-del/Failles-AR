@@ -69,7 +69,7 @@ namespace FaillesAR
         private float feedbackUntil;
         private string feedback = "";
         private GUIStyle title, body, button, eyebrow;
-        private Texture2D panelTexture, accentTexture;
+        private Texture2D panelTexture, brassTexture;
         private Transform previewRift;
         private static readonly Color Ice = new(0.34f, 0.93f, 1f);
         private static readonly Color Midnight = new(0.035f, 0.07f, 0.16f);
@@ -906,20 +906,20 @@ namespace FaillesAR
         {
             if (title == null)
             {
-                panelTexture = Solid(new Color(0.035f, 0.07f, 0.15f, 0.94f));
-                shieldTexture = Solid(new Color(0.36f, 0.93f, 0.70f));
-                dangerTexture = Solid(new Color(1f, 0.30f, 0.47f));
-                energyTexture = Solid(new Color(0.54f, 0.63f, 1f));
+                panelTexture = Solid(new Color(0.073f, 0.076f, 0.070f, 0.92f));
+                brassTexture = Solid(new Color(0.86f, 0.72f, 0.49f));
+                shieldTexture = Solid(new Color(0.49f, 0.75f, 0.62f));
+                dangerTexture = Solid(new Color(0.97f, 0.54f, 0.25f));
+                energyTexture = Solid(new Color(0.61f, 0.72f, 0.87f));
                 meterTrack = Solid(new Color(0.16f, 0.22f, 0.33f));
-                accentTexture = Solid(Ice);
                 title = new GUIStyle(GUI.skin.label) { fontSize = 39, fontStyle = FontStyle.Bold, wordWrap = true };
                 title.normal.textColor = Color.white;
                 body = new GUIStyle(GUI.skin.label) { fontSize = 17, wordWrap = true };
-                body.normal.textColor = new Color(0.81f, 0.87f, 0.96f);
+                body.normal.textColor = new Color(0.92f, 0.90f, 0.82f);
                 eyebrow = new GUIStyle(body) { fontSize = 13, fontStyle = FontStyle.Bold };
-                eyebrow.normal.textColor = Ice;
+                eyebrow.normal.textColor = new Color(0.89f, 0.77f, 0.56f);
                 button = new GUIStyle(GUI.skin.button) { fontSize = 17, fontStyle = FontStyle.Bold };
-                button.normal.background = button.hover.background = button.active.background = accentTexture;
+                button.normal.background = button.hover.background = button.active.background = brassTexture;
                 button.normal.textColor = button.hover.textColor = button.active.textColor = Midnight;
             }
 
@@ -935,9 +935,9 @@ namespace FaillesAR
             {
                 var panel = new Rect(x, y + (height - 320f) / 2f, Mathf.Min(width, 420f), 320f);
                 GUI.DrawTexture(panel, panelTexture);
-                GUI.DrawTexture(new Rect(panel.x, panel.y, 3f, panel.height), accentTexture);
+                GUI.DrawTexture(new Rect(panel.x, panel.y, 3f, panel.height), brassTexture);
                 GUILayout.BeginArea(new Rect(panel.x + 23f, panel.y + 20f, panel.width - 46f, panel.height - 40f));
-                GUILayout.Label("AUBE SUR LE DÉTROIT", eyebrow);
+                GUILayout.Label("OBSERVATOIRE DU DÉTROIT   ·   TANGER", eyebrow);
                 GUILayout.Label(phase == Phase.Won ? "Station sauvée" : phase == Phase.Lost ? "Signal perdu" : "FAILLES AR", title);
                 GUILayout.Space(8f);
                 GUILayout.Label(phase == Phase.Won ? "Les trois vagues ont été dissipées. La faille est scellée."
@@ -954,13 +954,24 @@ namespace FaillesAR
                 return;
             }
 
-            GUI.DrawTexture(new Rect(x, y, width, 70f), panelTexture);
-            GUI.Label(new Rect(x + 14f, y + 7f, width - 28f, 24f), "FAILLES AR  /  " + (phase == Phase.Seal ? "FERMER LE PORTAIL" : "DISSIPER LES CRÉATURES"), eyebrow);
-            GUI.Label(new Rect(x + 14f, y + 31f, width - 28f, 29f),
-                $"{Mathf.CeilToInt(remaining):00} s   /   {score:N0} pts   /   x{1 + Mathf.Min(streak / 4, 4)}   /   " + (phase == Phase.Seal ? $"Portail {sealHits}/3" : $"Vague {wave}/{WaveCount}   •   {defeated}/{CreatureCount}   •   {EquipmentName}"), body);
-            GUI.DrawTexture(new Rect(x, y + 67f, width * (remaining / MissionDuration), 3f), accentTexture);
-            Meter(new Rect(x, y + 80f, 160f, 35f), "BOUCLIER", shield, shield < 35f ? dangerTexture : shieldTexture);
-            Meter(new Rect(x, y + 119f, 160f, 35f), "ÉNERGIE", energy, energyTexture);
+            float right = x + width;
+            var statusPanel = new Rect(x, y, 252f, 67f);
+            GUI.DrawTexture(statusPanel, panelTexture);
+            GUI.DrawTexture(new Rect(x, y, 252f, 2f), brassTexture);
+            string objective = phase == Phase.Closing ? "Scellement" : phase == Phase.Seal
+                ? $"Sceller la faille  {sealHits}/3" : $"Vague {wave}/{WaveCount}  ·  {defeated}/{CreatureCount} dissipées";
+            GUI.Label(new Rect(x + 11f, y + 5f, 230f, 23f), "OBSERVATOIRE DU DÉTROIT", eyebrow);
+            GUI.Label(new Rect(x + 11f, y + 29f, 230f, 27f), objective, body);
+            GUI.DrawTexture(new Rect(x, y + 64f, 252f * (remaining / MissionDuration), 3f), brassTexture);
+
+            var scorePanel = new Rect(right - 285f, y, 285f, 67f);
+            GUI.DrawTexture(scorePanel, panelTexture);
+            GUI.DrawTexture(new Rect(scorePanel.x, y, 285f, 2f), brassTexture);
+            GUI.Label(new Rect(scorePanel.x + 10f, y + 5f, 130f, 22f), $"{Mathf.CeilToInt(remaining):00} s  ·  SCORE", eyebrow);
+            GUI.Label(new Rect(scorePanel.x + 10f, y + 28f, 130f, 27f),
+                $"{score:N0}  ×{1 + Mathf.Min(streak / 4, 4)}", body);
+            Meter(new Rect(x, y + 76f, 158f, 33f), "BOUCLIER", shield, shield < 35f ? dangerTexture : shieldTexture);
+            Meter(new Rect(x, y + 113f, 158f, 33f), "ÉNERGIE", energy, energyTexture);
             if (phase == Phase.Hunt && attackAt - elapsed <= AttackWarning)
             {
                 var warning = new Rect(x + (width - 270f) / 2f, y + 82f, 270f, 36f);
@@ -972,8 +983,11 @@ namespace FaillesAR
 
             float midX = Screen.width / scale * 0.5f;
             float midY = Screen.height / scale * 0.5f;
-            GUI.DrawTexture(new Rect(midX - 13f, midY - 1f, 26f, 2f), accentTexture);
-            GUI.DrawTexture(new Rect(midX - 1f, midY - 13f, 2f, 26f), accentTexture);
+            GUI.DrawTexture(new Rect(midX - 14f, midY - 1f, 8f, 2f), brassTexture);
+            GUI.DrawTexture(new Rect(midX + 6f, midY - 1f, 8f, 2f), brassTexture);
+            GUI.DrawTexture(new Rect(midX - 1f, midY - 13f, 2f, 7f), brassTexture);
+            GUI.DrawTexture(new Rect(midX - 1f, midY + 6f, 2f, 7f), brassTexture);
+            GUI.DrawTexture(new Rect(midX - 1f, midY - 1f, 2f, 2f), brassTexture);
             bool tracked = phase != Phase.Closing && (desktop || ARSession.state == ARSessionState.SessionTracking);
             GUI.Label(new Rect(x, y + height - 46f, width - 345f, 46f),
                 phase == Phase.Closing ? "La fissure se referme…" : !tracked ? "Suivi suspendu. Oriente l’iPhone vers la surface."
@@ -1006,8 +1020,14 @@ namespace FaillesAR
                 $"{label}  {Mathf.CeilToInt(value):00}%", eyebrow);
             var track = new Rect(bounds.x + 8f, bounds.y + 23f, bounds.width - 16f, 5f);
             GUI.DrawTexture(track, meterTrack);
-            track.width *= Mathf.Clamp01(value / 100f);
-            GUI.DrawTexture(track, foreground);
+            const int segments = 10;
+            float pitch = track.width / segments;
+            for (int i = 0; i < segments; i++)
+            {
+                float fill = Mathf.Clamp01(value / 10f - i);
+                if (fill <= 0f) break;
+                GUI.DrawTexture(new Rect(track.x + i * pitch, track.y, (pitch - 2f) * fill, track.height), foreground);
+            }
         }
 
         private void OnDestroy()
@@ -1019,7 +1039,7 @@ namespace FaillesAR
             if (dangerTexture != null) Destroy(dangerTexture);
             if (energyTexture != null) Destroy(energyTexture);
             if (meterTrack != null) Destroy(meterTrack);
-            if (accentTexture != null) Destroy(accentTexture);
+            if (brassTexture != null) Destroy(brassTexture);
             if (pulseSound != null) Destroy(pulseSound);
             if (clearSound != null) Destroy(clearSound);
         }
