@@ -1,6 +1,6 @@
 # Failles AR
 
-Jeu mobile original réalisé avec Unity 6.3 LTS. Le téléphone montre une arène virtuelle ancrée sur une surface réelle. Trois créatures lumineuses sortent d’une faille. Deux impulsions dissipent chaque créature et trois impulsions referment le portail. Le joueur dispose de 45 secondes.
+Jeu mobile original réalisé avec Unity 6.3 LTS. Le téléphone montre une arène virtuelle ancrée sur une surface réelle. Trois vagues de créatures lumineuses sortent d’une faille. Les impulsions touchées alimentent le combo et trois impulsions referment le portail. Le joueur dispose de 75 secondes. Le record est enregistré sur l’appareil. Les gants animés sont des modèles virtuels en vue subjective.
 
 ## 1. Aperçu sur Windows
 
@@ -20,8 +20,8 @@ Jeu mobile original réalisé avec Unity 6.3 LTS. Le téléphone montre une arè
 
 - Placer la faille sur une table ou au sol.
 - Tourner le téléphone doucement pour montrer l’ancrage à la pièce.
-- Viser une créature avec la croix centrale et déclencher deux impulsions.
-- Après les trois créatures, viser le portail et lancer trois impulsions.
+- Viser une créature avec la croix centrale. Certaines créatures nécessitent trois impulsions.
+- Après les trois vagues, viser le portail et lancer trois impulsions.
 - Montrer le mode d’aperçu dans Unity si l’environnement de la soutenance ne permet pas le suivi AR.
 
 ## Architecture
