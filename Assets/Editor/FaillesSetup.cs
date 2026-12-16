@@ -24,8 +24,31 @@ namespace FaillesAR.Editor
             PlayerSettings.iOS.targetOSVersionString = "16.0";
             PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.iOS, false);
             PlayerSettings.SetGraphicsAPIs(BuildTarget.iOS, new[] { GraphicsDeviceType.Metal });
+            PreserveRuntimeShaders();
             AssetDatabase.SaveAssets();
             Debug.Log("Failles AR : scène et paramètres iOS configurés.");
+        }
+
+        private static void PreserveRuntimeShaders()
+        {
+            var assets = AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/GraphicsSettings.asset");
+            if (assets.Length == 0) return;
+            var settings = new SerializedObject(assets[0]);
+            var shaders = settings.FindProperty("m_AlwaysIncludedShaders");
+            if (shaders == null || !shaders.isArray) return;
+            foreach (string name in new[] { "Standard", "Unlit/Color" })
+            {
+                var shader = Shader.Find(name);
+                if (shader == null) continue;
+                bool included = false;
+                for (int i = 0; i < shaders.arraySize; i++)
+                    if (shaders.GetArrayElementAtIndex(i).objectReferenceValue == shader) included = true;
+                if (included) continue;
+                int index = shaders.arraySize;
+                shaders.InsertArrayElementAtIndex(index);
+                shaders.GetArrayElementAtIndex(index).objectReferenceValue = shader;
+            }
+            settings.ApplyModifiedPropertiesWithoutUndo();
         }
 
         [MenuItem("Failles AR/Exporter le projet Xcode")]
